@@ -43,9 +43,10 @@ operating keys; these are the behaviors behind them.
   `tests/api/v1/test_api_keys.py::TestCreateKey::test_non_admin_returns_403`,
   `tests/api/v1/test_api_keys.py::TestListKeys::test_non_admin_returns_403`,
   `tests/api/v1/test_api_keys.py::TestGetMyKey::test_returns_200_with_key_info`.
-  **Grandfathered:** the older `/admin` router (`src/app/routers/admin.py`) is scaffolding from
-  early development, with placeholder stats and health routes and a manual Gemini check. Nothing
-  calls it, and it should be removed. No test covers it.
+  The older `/admin` router (`src/app/routers/admin.py`) is boilerplate from early development,
+  with placeholder stats and health routes and a manual Gemini check. Nothing calls it yet. It
+  stays, because upcoming admin work will build on it (decided in the review of
+  [fluent-ai#94](https://github.com/eten-tech-foundation/fluent-ai/pull/94)). No test covers it.
 - `POST /api-keys/` makes a key from `fai_` and 32 random bytes, stores only its SHA-256 and
   returns the raw key once. No other response carries the raw key or the hash. A key belongs to
   exactly one owner, a user id or an org id, and fluent-ai can't check either id. When the request

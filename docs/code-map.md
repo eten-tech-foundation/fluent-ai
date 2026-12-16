@@ -88,9 +88,9 @@ Where things live in `src/app/` and what each part calls. How the layers are sha
 - `src/app/api/v1/endpoints/tts.py`: `POST /tts/generate` and `GET|HEAD /tts/audio/{file}`, over
   `TtsService`. fluent-api mirrors them under `/ai/tts`.
 
-`src/app/routers/admin.py` is the older, unversioned `/admin` router, scaffolding from early
-development that nothing calls (see [Auth](domain-rules.md#auth)). New routes go in
-`src/app/api/v1/endpoints/`.
+`src/app/routers/admin.py` is the older, unversioned `/admin` router, boilerplate from early
+development that nothing calls yet. It stays for the admin work that is coming (see
+[Auth](domain-rules.md#auth)). Other new routes go in `src/app/api/v1/endpoints/`.
 
 ## Worker and jobs
 
