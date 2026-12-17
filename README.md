@@ -77,7 +77,8 @@ uv run pytest
 
 They run the same way on the host with `uv`, which fetches Python 3.14 if you don't have it.
 pytest needs no database, but the settings need `DATABASE_URL`, `API_BASE_URL` and
-`API_SERVICE_KEY`. They come from `.env` after `./fai.sh setup`, and CI passes dummy values.
+`API_SERVICE_KEY`. They come from `.env`, and `cp .env.example .env` is enough for these checks.
+`./fai.sh setup` makes the same copy but needs Docker or Podman installed. CI passes dummy values.
 Inside the AI container, `./fai.sh lint`, `./fai.sh format:check`, `./fai.sh typecheck` and
 `./fai.sh test` run the first four checks. The docs check only runs on the host, because the
 container doesn't mount `docs/`.

@@ -25,15 +25,17 @@ fluent-ai's callers are services holding a key from `ai.api_keys`. In practice t
 which sends one key on every call. [docs/guides/api-keys.md](guides/api-keys.md) has the steps for
 operating keys; these are the behaviors behind them.
 
-- Every route in the v1 router needs a key in the `X-API-Key` header. `require_api_key`
-  (`src/app/security/auth.py`) hashes it, looks it up in `ai.api_keys`, and answers 401 when the
-  key is missing or unknown and 403 when it is revoked or expired. A 401 waits half a second
-  before it goes out (`_handle_authentication_exception` in `src/app/errors/handlers.py`), to slow
-  down key guessing. Tests:
+- Every route in the v1 router needs a key, in the `X-API-Key` header or, when there is no header,
+  in the `api_key` query parameter. `require_api_key` (`src/app/security/auth.py`) hashes it, looks
+  it up in `ai.api_keys`, and answers 401 when the key is missing or unknown and 403 when it is
+  revoked or expired. A 401 waits half a second before it goes out
+  (`_handle_authentication_exception` in `src/app/errors/handlers.py`), to slow down key guessing.
+  Tests:
   `tests/api/v1/test_api_keys.py::TestAuthBehaviour::test_unknown_key_returns_401`,
   `tests/api/v1/test_api_keys.py::TestAuthBehaviour::test_revoked_key_record_returns_403`,
   `tests/api/v1/test_api_keys.py::TestAuthBehaviour::test_expired_key_returns_403`,
-  `tests/api/v1/test_jobs.py::test_missing_api_key_is_rejected`. No test covers the delay.
+  `tests/api/v1/test_jobs.py::test_missing_api_key_is_rejected`. No test covers the query parameter
+  or the delay.
 - `GET /` and `GET /health` need no key, and neither do FastAPI's `/docs`, `/redoc` and
   `/openapi.json`. The deploy workflows poll `/health` until its `commit` is the one they shipped,
   so its keys have to stay as they are. Tests: `src/tests/test_health.py::test_health_reports_healthy`,
@@ -185,13 +187,18 @@ second has its own generation heap (see [Text to speech](#text-to-speech)).
 - fluent-api never hears that a job failed, since its own queue job ended when `POST /suggestions`
   answered 2xx. Failures show only in `ai.jobs` and in `GET /jobs/stats`, which reads the table on
   every call: counts by status, over all time and over the last `window_hours` (1 to 720, 24 by
-  default), the oldest row in each status, and the latest failure. It never returns a payload, and
-  it redacts credentials and quoted input values in the failure text. `ai.jobs` keeps every row, so
+  default), the oldest row in each status, and the latest failure. It never returns a payload. In
+  the failure text, `_redact_error_message` (`src/app/services/jobs.py`) redacts credentials and the
+  input values that pydantic quotes. It finds them by pattern, so this isn't a guarantee: a quoted
+  value with `, input_type=` inside it is redacted only up to there, and a payload value repeated
+  elsewhere in the message isn't detected, as the health design says. `ai.jobs` keeps every row, so
   the lifetime counts only grow. Tests: `tests/api/v1/test_jobs.py::test_counts_jobs_by_status`,
   `tests/api/v1/test_jobs.py::test_recent_counts_only_jobs_that_changed_status_within_the_window`,
   `tests/api/v1/test_jobs.py::test_reports_oldest_backlog_and_newest_failure`,
   `tests/api/v1/test_jobs.py::test_response_never_contains_job_payloads`,
-  `tests/api/v1/test_jobs.py::test_latest_failure_does_not_echo_payload_values`.
+  `tests/api/v1/test_jobs.py::test_latest_failure_redacts_credentials_in_error_message`,
+  `tests/api/v1/test_jobs.py::test_latest_failure_does_not_echo_payload_values`. No test covers the
+  two limits.
 - The worker is an asyncio task in the web process, one per container, which the lifespan starts
   when `ENABLE_SUGGESTION_WORKER` is on (the default). Shutdown cancels it, and the job it was
   running waits for the stale requeue. No test covers the switch. **Grandfathered:** without
@@ -218,6 +225,10 @@ which the § numbers and T decisions in the code comments refer to, and sizing i
   `tests/tts/test_recipe.py::TestFormatResolution::test_explicit_format_equal_to_the_default_dedups_with_omitting`,
   `tests/api/v1/test_tts.py::TestGenerateSuccess::test_lang_code_spellings_share_one_artifact`,
   `tests/tts/test_recipe.py::TestCanonicalRecipe::test_version_prefix_is_present_and_not_a_request_field`.
+  **Exception:** the recipe joins its fields with `\x1f` and doesn't escape that character inside
+  them, so two different requests that carry it in the text or the voice can share a clip. Requests
+  without it are never affected, so v1 keeps the format in the proposal (§9.1), and the fix would
+  ship as `v2` (the docstring of `canonical_string`). No test covers it.
 - `generate` only authorizes a clip. It writes the recipe to `requests/{hash}.json` in R2 with a
   conditional PUT, never calls the provider and answers with `audio_url` alone, so calling it again
   changes nothing (`TtsService.generate` in `src/app/services/tts/service.py`). The audio route
@@ -410,8 +421,8 @@ these are the decisions the code still holds.
   `tests/api/v1/test_greek_room.py::TestRepeatedWordsEndpoint::test_happy_path_real_greek_room`
   ("In in" in GEN 1:1 is suspicious, "Truly, truly" in JHN 3:3 is legitimate).
   **Grandfathered:** a verse whose text contains a line break gets no findings at all, because
-  `greekroom` matches within one line. The service should send line breaks as spaces. No test
-  covers it.
+  `greekroom` matches within one line. The service should send line breaks as spaces and map `surf`
+  and `start_position` back to the text as sent, which the next rule asks for. No test covers it.
 - `start_position` and `surf` should point at the repeated pair in the verse text as sent. Today
   `start_position` counts code points. **Grandfathered:** fluent-web slices the verse with it as
   UTF-16 units, so its highlight is off after a character outside the Basic Multilingual Plane,

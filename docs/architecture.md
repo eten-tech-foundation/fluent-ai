@@ -104,7 +104,7 @@ Holds `admin.py`, an older router that `main.py` includes on its own. New routes
 
 ### `security/auth.py`
 
-The API key checks. `require_api_key` reads the `X-API-Key` header and returns the caller's
+The API key checks. `require_api_key` reads the key from the request and returns the caller's
 `ApiKey` record, and `require_admin` also needs the key to carry the `admin` permission. Hashing
 and lookups live in `services/api_key.py`. Routers import both checks from `dependencies.py`.
 
