@@ -576,7 +576,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     fi
     ;;
 
-  init)
+  setup|init)
     if [[ ! -f .env ]]; then
       if [[ -f .env.example ]]; then
         cp .env.example .env
