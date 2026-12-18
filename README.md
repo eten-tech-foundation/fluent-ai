@@ -19,7 +19,8 @@ To connect a standalone service to the platform DB, set `DATABASE_URL` in `.env`
 ### Prerequisites
 
 - [Podman](https://podman.io/) **or** [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- (Optional) Python 3.14 + `uv` for local development outside containers
+- (Optional) Python 3.14 + `uv` 0.14.0 for local development outside containers (CI and the
+  images pin this version; see [Pinned uv version](docs/guides/dependabot-workflow.md#pinned-uv-version))
 
 ### Setup
 

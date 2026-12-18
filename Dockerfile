@@ -37,7 +37,7 @@ RUN apk update && apk add --no-cache build-base && rm -rf /var/cache/apk/*
 
 # Pin uv by digest, not just tag, matching the same reproducibility bar as the
 # Python base image above. Bump the tag and digest together deliberately.
-COPY --from=ghcr.io/astral-sh/uv:0.11.30@sha256:93b61e21202b1dab861092748e46bbd6e0e41dd84f59b9174efd2353186e1b47 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /uvx /bin/
 
 # Copy dependency manifests first to maximise layer reuse across code changes.
 COPY pyproject.toml uv.lock ./
