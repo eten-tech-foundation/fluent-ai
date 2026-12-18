@@ -17,13 +17,13 @@ silently corrupts the `ai` schema or breaks the AI provider integrations
 3. **Automated validation, containerized**: always validate against a real, disposable
    Postgres via `./fai.sh` (see [Validation via `fai.sh`](#validation-via-faish)) —
    never rely solely on mocked/SQLite-backed unit tests for DB-touching bumps.
-4. **Targeted merges**: squash-merge Dependabot PRs into `develop` only through Dependabot
+4. **Targeted merges**: squash-merge Dependabot PRs into `main` only through Dependabot
    itself. Agent-authored fixes (e.g. a `uv.lock` regeneration, an Alembic autogenerate
    fixup) go out as their own small ticketed PR, never bundled into a bot PR.
-5. **One merge at a time**: merge **one** PR, wait for `develop` CI to go green, then
+5. **One merge at a time**: merge **one** PR, wait for the post-merge run on `main` to go green, then
    `@dependabot rebase` all other open bots in parallel before picking the next one.
    Stacking merges without rebasing risks a `uv.lock` that no longer resolves.
-6. **Final-state validation**: after merging a batch, validate the fully merged `develop`
+6. **Final-state validation**: after merging a batch, validate the fully merged `main`
    branch — individual PRs can each pass while the combination breaks (e.g. a
    `sqlalchemy` bump plus an `alembic` bump that disagree on async driver behavior).
 7. **Automate the queue**: an agent asked to "handle dependabot PRs" runs the full safe
@@ -246,6 +246,37 @@ Dependabot PR. Open a separate small ticketed PR that converts the tag ref to a 
 (with the tag carried in a comment), per the "Targeted merges" core principle. Once that
 lands, Dependabot will keep the SHA current on its own schedule.
 
+## Pinned uv version
+
+uv is pinned to one exact version everywhere it runs, so CI, the images and the lockfile
+don't drift apart:
+
+| Where | How it is pinned |
+|-------|------------------|
+| `.github/workflows/pre-merge.yml`, `.github/workflows/deploy.yml` | `version:` input on `astral-sh/setup-uv` |
+| `Dockerfile`, `Dockerfile.dev` | `ghcr.io/astral-sh/uv:<version>@sha256:<index digest>` |
+
+Without a `version:` input, `setup-uv` installs the newest uv on every run. CI then
+drifts ahead of the images, and a Dependabot `uv.lock` PR can come back with a new
+lockfile `revision` because Dependabot used a newer uv than the repo.
+
+Dependabot does not bump any of these pins. Bump uv by hand, in its own small PR, and
+change all four places together:
+
+1. Pick the release and read its breaking changes:
+   `gh release view <version> -R astral-sh/uv`.
+2. Get the multi-arch index digest (the `Digest:` line, not a per-platform manifest):
+   `docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>`.
+3. Update the `version:` input in both workflows and the `COPY --from=` line in both
+   Dockerfiles.
+4. Build both images, then run `uv lock --check` inside the dev image. Check that
+   `uv.lock` is unchanged.
+5. Let Pre-Merge Validation run on the PR. After merging, watch the deploy runs.
+
+A host uv that is older than the pin can still read the lockfile. Install the pinned
+version (`uv self update <version>`) before you run `uv lock` on the host, so the
+lockfile isn't rewritten with an older format.
+
 ## Workflow
 
 ### 1. Triage
@@ -295,19 +326,29 @@ gh pr comment <PR_NUMBER> --body "@dependabot rebase"
    gh pr merge <PR_NUMBER> --squash --delete-branch
    ```
 
-3. Wait for `develop` CI (`Pre-Merge Validation` / equivalent post-merge checks) to go
-   green: `gh run list --branch develop --limit 5`.
+   Branch protection on `main` requires a PR to be up to date before it merges. If
+   `gh pr merge` fails with "the head branch is not up to date with the base branch",
+   comment `@dependabot rebase`, wait for the new head commit and for its checks to go
+   green, then merge. Don't use `--admin` to skip this.
+3. Wait for the post-merge `Build, Migrate & Deploy (Dev)` run on `main` to go green:
+   `gh run list --branch main --workflow "Build, Migrate & Deploy (Dev)" --limit 1`.
 4. Immediately rebase all other open bots in parallel (step 2), then repeat from
    triage for the next green PR.
+5. **Re-read the diff after every rebase.** A rebase re-runs the update, so a PR can come
+   back with different contents than the ones you reviewed. A grouped `github-actions` PR
+   can pick up a newer release, and a `uv.lock` PR can drop lines that an earlier merge
+   already brought in. Check that any new version is past the 7-day cooldown and that a
+   new SHA matches its tag before you approve. A rebase can also clear the approval, so
+   check that `reviewDecision` is `APPROVED` before you merge.
 
-### 4. Final validation on `develop`
+### 4. Final validation on `main`
 
 After merging one or more PRs, validate the fully merged state — not just the
 individual PRs:
 
 ```bash
-git checkout develop
-git pull origin develop
+git checkout main
+git pull origin main
 ./fai.sh clean
 ./fai.sh up
 ./fai.sh db:init
@@ -341,7 +382,7 @@ Prefer `@dependabot rebase`. If manual resolution is required:
 If `./fai.sh up` fails to build because `uv sync --frozen` can't resolve:
 
 1. This usually means a stacked merge went out without a rebase — regenerate with
-   `uv lock` on a fresh branch from `develop`.
+   `uv lock` on a fresh branch from `main`.
 2. Open a small, separately ticketed fix PR (not bundled with a Dependabot PR).
 3. Re-enforce the one-merge-then-rebase-all rule going forward.
 
@@ -363,8 +404,11 @@ with the user.
 ## Reference
 
 - Config: [`.github/dependabot.yml`](../../.github/dependabot.yml) (currently tracks
-  the `github-actions` ecosystem; if a `pip`/`uv` ecosystem entry is added later, this
-  workflow already covers it via the risky/safe categorization above).
+  the `github-actions` ecosystem only). Dependabot still opens `uv.lock` PRs for Python
+  packages with a security advisory, with no `uv` entry in the config. Those come from
+  Dependabot security updates, are labelled `dependencies`, and go through the
+  risky/safe categorization above. If a `uv` ecosystem entry is added later, the same
+  categorization covers it.
 - CI: [`.github/workflows/pre-merge.yml`](../../.github/workflows/pre-merge.yml)
 - Container/runtime commands: the [`README`](../../README.md#commands), [`fai.sh`](../../fai.sh)
 - Database ownership model: [Data ownership](../domain-rules.md#data-ownership) in the
