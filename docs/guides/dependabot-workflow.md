@@ -261,14 +261,15 @@ drifts ahead of the images, and a Dependabot `uv.lock` PR can come back with a n
 lockfile `revision` because Dependabot used a newer uv than the repo.
 
 Dependabot does not bump any of these pins. Bump uv by hand, in its own small PR, and
-change all four places together:
+change all four places together, plus the version named in the `README.md`
+prerequisites:
 
 1. Pick the release and read its breaking changes:
    `gh release view <version> -R astral-sh/uv`.
 2. Get the multi-arch index digest (the `Digest:` line, not a per-platform manifest):
    `docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>`.
-3. Update the `version:` input in both workflows and the `COPY --from=` line in both
-   Dockerfiles.
+3. Update the `version:` input in both workflows, the `COPY --from=` line in both
+   Dockerfiles, and the uv version in the `README.md` prerequisites.
 4. Build both images, then run `uv lock --check` inside the dev image. Check that
    `uv.lock` is unchanged.
 5. Let Pre-Merge Validation run on the PR. After merging, watch the deploy runs.
@@ -330,8 +331,15 @@ gh pr comment <PR_NUMBER> --body "@dependabot rebase"
    `gh pr merge` fails with "the head branch is not up to date with the base branch",
    comment `@dependabot rebase`, wait for the new head commit and for its checks to go
    green, then merge. Don't use `--admin` to skip this.
-3. Wait for the post-merge `Build, Migrate & Deploy (Dev)` run on `main` to go green:
-   `gh run list --branch main --workflow "Build, Migrate & Deploy (Dev)" --limit 1`.
+3. Wait for the post-merge `Build, Migrate & Deploy (Dev)` run for the merge commit to
+   go green. Select it by commit, not by recency, because another merge can start a newer
+   run on `main`:
+
+   ```bash
+   sha=$(gh pr view <PR_NUMBER> --json mergeCommit -q .mergeCommit.oid)
+   gh run list --branch main --workflow "Build, Migrate & Deploy (Dev)" --commit "$sha"
+   gh run watch <RUN_ID> --exit-status
+   ```
 4. Immediately rebase all other open bots in parallel (step 2), then repeat from
    triage for the next green PR.
 5. **Re-read the diff after every rebase.** A rebase re-runs the update, so a PR can come
